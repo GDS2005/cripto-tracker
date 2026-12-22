@@ -1,0 +1,2 @@
+[functions.process-alerts]
+verify_jwt = false

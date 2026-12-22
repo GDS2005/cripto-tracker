@@ -16,9 +16,13 @@ create table if not exists public.alerts (
   value numeric not null check (value > 0),
   cooldown_minutes integer not null default 60 check (cooldown_minutes >= 1),
   last_fired_at timestamptz,
+  browser_last_fired_at timestamptz,
   done boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+alter table public.alerts
+  add column if not exists browser_last_fired_at timestamptz;
 
 create table if not exists public.user_settings (
   user_id uuid primary key references auth.users (id) on delete cascade,
@@ -26,12 +30,34 @@ create table if not exists public.user_settings (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.alert_notifications (
+  id uuid primary key default gen_random_uuid(),
+  alert_id uuid not null references public.alerts (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  triggered_at timestamptz not null,
+  message text not null,
+  email_status text not null default 'pending'
+    check (email_status in ('pending', 'sending', 'sent')),
+  email_claimed_at timestamptz,
+  email_error text,
+  discord_status text not null default 'pending'
+    check (discord_status in ('pending', 'sending', 'sent')),
+  discord_claimed_at timestamptz,
+  discord_error text,
+  created_at timestamptz not null default now(),
+  unique (alert_id, triggered_at)
+);
+
 create index if not exists purchases_user_id_idx on public.purchases (user_id);
 create index if not exists alerts_user_id_idx on public.alerts (user_id);
+create index if not exists alert_notifications_pending_idx
+  on public.alert_notifications (created_at)
+  where email_status != 'sent' or discord_status != 'sent';
 
 alter table public.purchases enable row level security;
 alter table public.alerts enable row level security;
 alter table public.user_settings enable row level security;
+alter table public.alert_notifications enable row level security;
 
 drop policy if exists "Users manage their purchases" on public.purchases;
 create policy "Users manage their purchases"
@@ -55,6 +81,52 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete
   on table public.purchases, public.alerts, public.user_settings
   to authenticated;
+grant usage on schema public to service_role;
+grant update on table public.alerts to service_role;
+revoke all on table public.alert_notifications from public, anon, authenticated;
+grant select, insert, update, delete on table public.alert_notifications to service_role;
+
+create or replace function public.enqueue_alert_notification(
+  p_alert_id uuid,
+  p_message text,
+  p_triggered_at timestamptz
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid;
+  v_notification_id uuid;
+begin
+  update public.alerts
+  set last_fired_at = p_triggered_at
+  where id = p_alert_id
+    and done = false
+    and (
+      last_fired_at is null
+      or last_fired_at <= p_triggered_at - make_interval(mins => cooldown_minutes)
+    )
+  returning user_id into v_user_id;
+
+  if not found then
+    return null;
+  end if;
+
+  insert into public.alert_notifications (alert_id, user_id, triggered_at, message)
+  values (p_alert_id, v_user_id, p_triggered_at, p_message)
+  on conflict (alert_id, triggered_at) do nothing
+  returning id into v_notification_id;
+
+  return v_notification_id;
+end;
+$$;
+
+revoke all on function public.enqueue_alert_notification(uuid, text, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.enqueue_alert_notification(uuid, text, timestamptz)
+  to service_role;
 
 create or replace function public.replace_portfolio(p_purchases jsonb, p_alerts jsonb)
 returns void

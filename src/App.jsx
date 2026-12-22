@@ -145,7 +145,9 @@ function alertFromRow(row) {
     dir: row.dir,
     value: Number(row.value),
     cooldownMinutes: row.cooldown_minutes,
-    lastFiredAt: row.last_fired_at ? Date.parse(row.last_fired_at) : null,
+    lastFiredAt: row.browser_last_fired_at
+      ? Date.parse(row.browser_last_fired_at)
+      : row.last_fired_at ? Date.parse(row.last_fired_at) : null,
     done: row.done,
   };
 }
@@ -153,7 +155,7 @@ function alertFromRow(row) {
 async function fetchUserPortfolio(userId) {
   const [purchaseResult, alertResult] = await Promise.all([
     supabase.from("purchases").select("id,symbol,qty,buy").eq("user_id", userId).order("created_at"),
-    supabase.from("alerts").select("id,symbol,type,dir,value,cooldown_minutes,last_fired_at,done").eq("user_id", userId).order("created_at"),
+    supabase.from("alerts").select("id,symbol,type,dir,value,cooldown_minutes,last_fired_at,browser_last_fired_at,done").eq("user_id", userId).order("created_at"),
   ]);
   if (purchaseResult.error) throw purchaseResult.error;
   if (alertResult.error) throw alertResult.error;
@@ -390,11 +392,11 @@ export default function App() {
     fired.forEach((alert) => {
       supabase
         .from("alerts")
-        .update({ last_fired_at: new Date(now).toISOString() })
+        .update({ browser_last_fired_at: new Date(now).toISOString() })
         .eq("id", alert.id)
         .eq("user_id", user.id)
         .then(({ error: updateError }) => {
-          if (updateError) setError(`No se pudo guardar el tiempo de espera de la alerta: ${updateError.message}`);
+          if (updateError) setError(`No se pudo guardar el tiempo de espera del aviso del navegador: ${updateError.message}`);
         });
       let msg;
       if (alert.type === "change24h") {
@@ -470,7 +472,7 @@ export default function App() {
           value,
           cooldown_minutes: cooldownMinutes,
         })
-        .select("id,symbol,type,dir,value,cooldown_minutes,last_fired_at,done")
+        .select("id,symbol,type,dir,value,cooldown_minutes,last_fired_at,browser_last_fired_at,done")
         .single();
       if (insertError) throw insertError;
       setError("");

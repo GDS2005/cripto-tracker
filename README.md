@@ -40,8 +40,9 @@ El costo promedio y el resultado consideran los lotes que tienen un precio de co
 - Cada alerta tiene un período de espera configurable antes de volver a notificar.
 - Las alertas se revisan cada 30 segundos mientras la aplicación está abierta. Si la condición sigue cumpliéndose, pueden repetirse una vez vencido el período de espera.
 - Puede mostrar una notificación del navegador y emitir un sonido. Para las notificaciones del sistema, el usuario debe conceder permiso al navegador.
-
-Las alertas no se ejecutan en segundo plano si se cierra la pestaña o el navegador.
+- Una Supabase Edge Function revisa las alertas cada minuto, aunque la aplicación esté cerrada, y envía email al titular de la alerta mediante Resend y avisos al webhook de Discord configurado.
+- Los avisos de email y Discord se guardan en una cola privada y los envíos fallidos se reintentan en las siguientes ejecuciones.
+- Las notificaciones del navegador y el sonido siguen requiriendo que la aplicación esté abierta.
 
 ### Cuentas y persistencia
 
@@ -59,6 +60,8 @@ Las alertas no se ejecutan en segundo plano si se cierra la pestaña o el navega
 - Recharts para los gráficos.
 - Binance Spot REST API para precios y velas de mercado.
 - DolarAPI para la referencia de cotización en ARS.
+- Supabase Edge Functions, Cron y Vault para el procesamiento periódico y seguro de alertas.
+- Resend y Discord Webhooks para las notificaciones en segundo plano.
 - Netlify para hosting estático (opcional).
 
 ## Estructura del proyecto
@@ -74,7 +77,12 @@ Las alertas no se ejecutan en segundo plano si se cierra la pestaña o el navega
 │   ├── styles.css             # Tema visual y estilos responsivos
 │   └── supabase.js            # Cliente Supabase desde variables de entorno
 └── supabase/
-    └── schema.sql             # Tablas, RLS, permisos y función de importación
+    ├── config.toml            # Configuración de la Edge Function
+    ├── cron.sql               # Ejecución cada minuto y limpieza de avisos antiguos
+    ├── functions/
+    │   └── process-alerts/
+    │       └── index.ts       # Evaluación y entrega de alertas en segundo plano
+    └── schema.sql             # Tablas, RLS, cola y funciones de alertas/importación
 ```
 
 ## Requisitos
@@ -97,8 +105,10 @@ El esquema crea:
 | --- | --- |
 | `purchases` | Lotes de compra del usuario. |
 | `alerts` | Condiciones y tiempos de espera de las alertas. |
+| `alert_notifications` | Cola privada de notificaciones email/Discord con estado y reintentos por canal. |
 | `user_settings` | Preferencias de la cuenta, incluida la cotización del dólar. |
 | `replace_portfolio(p_purchases, p_alerts)` | Reemplaza compras y alertas al importar un respaldo, dentro de una transacción. |
+| `enqueue_alert_notification(...)` | Aplica el tiempo de espera de forma atómica y encola un aviso para la Edge Function. |
 
 El script activa RLS, crea políticas por `auth.uid()` y otorga a `authenticated` los permisos de tabla necesarios. Los `GRANT` permiten operar sobre las tablas; RLS sigue limitando las filas al usuario autenticado.
 
@@ -142,6 +152,36 @@ En la configuración/API del proyecto, copia:
 - Publishable key o la clave `anon` heredada.
 
 La clave debe ser la clave pública del cliente. **Nunca uses `service_role` en el navegador, en Netlify ni en un archivo `.env` del frontend.**
+
+### 5. Activar las alertas en segundo plano
+
+1. En **Database > Extensions**, habilita `pg_cron`, `pg_net` y Vault. En **SQL Editor**, ejecuta el `supabase/schema.sql` actualizado para crear la cola privada de notificaciones y su función de coordinación.
+2. Vincula el proyecto con Supabase CLI y despliega la función:
+
+   ```bash
+   supabase link --project-ref tu-project-ref
+   supabase functions deploy process-alerts
+   ```
+
+3. En Resend, verifica el dominio/remitente que se usará. Crea un webhook entrante en el canal de Discord elegido. Genera un valor aleatorio fuerte para `CRON_SECRET`; el mismo valor se guarda en Supabase Functions y en Vault.
+4. Configura los secretos de la Edge Function (no son variables `VITE_` y nunca deben añadirse al frontend):
+
+   ```bash
+   supabase secrets set CRON_SECRET="secreto-aleatorio" RESEND_API_KEY="re_..." RESEND_FROM_EMAIL="Cripto Tracker <alertas@tu-dominio.com>" DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..."
+   ```
+
+   `DISCORD_WEBHOOK_URL` apunta a un único canal compartido; el correo se envía al email de la cuenta propietaria de cada alerta.
+5. En **Vault**, crea dos secretos con estos nombres exactos:
+
+   | Nombre | Valor |
+   | --- | --- |
+   | `project_url` | URL del proyecto Supabase, por ejemplo `https://abc123.supabase.co`. |
+   | `cron_secret` | El mismo valor configurado como `CRON_SECRET` en el paso anterior. |
+
+6. Ejecuta `supabase/cron.sql` en **SQL Editor**. El script programa la función cada minuto y elimina diariamente los avisos entregados que tengan más de 90 días. Los avisos pendientes no se eliminan.
+7. Revisa **Edge Functions > process-alerts > Invocations** y `cron.job` en SQL Editor para confirmar que las ejecuciones y el calendario están activos.
+
+La función valida `CRON_SECRET` porque su endpoint no usa la validación JWT estándar de Supabase (`verify_jwt = false` en `supabase/config.toml`); no publiques ese secreto. La tabla `alert_notifications` no tiene políticas para `authenticated` y solo la función del servidor accede a ella.
 
 ## Desarrollo local
 
@@ -191,7 +231,7 @@ Los precios cripto se consultan contra pares `SIMBOLOUSDT`. El total en ARS es u
 
 ### Alertas
 
-Las alertas se consultan en el navegador y su última activación se persiste en `alerts.last_fired_at`, para respetar el tiempo de espera al volver a iniciar sesión. El historial visual de avisos de la sesión es temporal y no se conserva como historial permanente.
+Supabase Cron invoca `process-alerts` cada minuto. La función consulta precios de Binance, evalúa los tres tipos de alerta y encola los disparos usando `alerts.last_fired_at` para hacer cumplir el tiempo de espera incluso si la aplicación está cerrada. La columna `browser_last_fired_at` conserva por separado el tiempo de espera de las notificaciones del navegador y evita que esas notificaciones bloqueen el procesamiento del servidor. Cada canal tiene estado de entrega separado: si Resend o Discord falla, ese envío se reintenta sin reenviar por el otro canal cuando ya se confirmó. Los disparos entregados se conservan 90 días. El historial visual del navegador es temporal.
 
 ## Respaldo y migración
 
@@ -214,6 +254,8 @@ La disponibilidad de estas funciones depende del acceso de red y de los límites
 - La sesión y el acceso a la base de datos se realizan con Supabase Auth.
 - Las políticas RLS comparan `user_id` con `auth.uid()` en las tres tablas.
 - El cliente necesita la clave pública/`anon`, no la clave `service_role`.
+- La Edge Function usa `service_role` solo en el servidor; Resend, Discord y `CRON_SECRET` se guardan como secretos de Functions/Vault.
+- `alert_notifications` tiene RLS habilitado sin políticas de acceso para usuarios autenticados.
 - Mantén desactivados el registro público y el acceso anónimo si solo deben entrar las cuentas administradas.
 - Las credenciales reales no deben guardarse en el repositorio. `.env` está ignorado por Git; `.env.example` contiene solo nombres y valores de ejemplo.
 
@@ -237,3 +279,4 @@ npm run build   # Genera la aplicación de producción en dist/
 | No aparecen compras antiguas | La migración automática solo ocurre si las tablas de compras y alertas remotas están vacías. Usa el respaldo JSON para una importación manual. |
 | No carga el precio de una moneda | Comprueba que Binance tenga el par `SIMBOLOUSDT` y que la API pública sea accesible desde la red. |
 | No se reciben avisos del sistema | Mantén la pestaña abierta y habilita las notificaciones del navegador. |
+| No llegan emails o avisos a Discord | Comprueba los secretos de Functions, el remitente verificado de Resend, la URL del webhook y las invocaciones de `process-alerts`. Revisa también que `cron.job` contenga `process-crypto-alerts`. |
