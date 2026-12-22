@@ -72,6 +72,12 @@ footer { margin-top: 40px; font-size: 13px; }
 .auth-card h2 { margin-top: 0; }
 .auth-form { display: flex; flex-direction: column; gap: 10px; }
 .auth-form input { width: 100%; }
+main.auth-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+.auth-content { width: min(420px, 100%); }
+.auth-content > p { margin: 4px 0 18px; }
+.auth-card { width: 100%; }
+.auth-card h2 { margin-bottom: 16px; }
+.auth-form button { width: 100%; margin-top: 4px; }
 
 @media (max-width: 600px) {
   .portfolio-chart { align-items: stretch; flex-direction: column; gap: 0; }

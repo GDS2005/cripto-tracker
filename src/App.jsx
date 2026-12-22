@@ -183,11 +183,9 @@ async function replaceUserPortfolio(userId, purchases, alerts) {
 export default function App() {
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(!supabaseConfigured);
-  const [authMode, setAuthMode] = useState("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
-  const [authMessage, setAuthMessage] = useState("");
   const [cloudLoading, setCloudLoading] = useState(false);
   const [purchases, setPurchases] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -490,25 +488,15 @@ export default function App() {
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthBusy(true);
-    setAuthMessage("");
     setError("");
     try {
-      const result = authMode === "signup"
-        ? await supabase.auth.signUp({
-          email: authEmail.trim(),
-          password: authPassword,
-          options: { emailRedirectTo: window.location.origin },
-        })
-        : await supabase.auth.signInWithPassword({
-          email: authEmail.trim(),
-          password: authPassword,
-        });
+      const result = await supabase.auth.signInWithPassword({
+        email: authEmail.trim(),
+        password: authPassword,
+      });
       if (result.error) throw result.error;
-      if (authMode === "signup" && !result.data.session) {
-        setAuthMessage("Revisá tu email y confirmá la cuenta para poder iniciar sesión.");
-      }
     } catch (e) {
-      setError(`No se pudo ${authMode === "signup" ? "crear la cuenta" : "iniciar sesión"}: ${e.message}`);
+      setError(`No se pudo iniciar sesión: ${e.message}`);
     } finally {
       setAuthBusy(false);
     }
@@ -641,50 +629,38 @@ export default function App() {
 
   if (!user) {
     return (
-      <main>
-        <header>
+      <main className="auth-page">
+        <div className="auth-content">
           <h1>Mis criptos</h1>
-          <p className="muted">Ingresá o creá una cuenta para guardar tu portafolio en la nube.</p>
-        </header>
-        <section className="auth-card">
-          <h2>{authMode === "signup" ? "Crear cuenta" : "Iniciar sesión"}</h2>
-          <form onSubmit={handleAuthSubmit} className="auth-form">
-            <input
-              type="email"
-              autoComplete="email"
-              placeholder="Email"
-              aria-label="Email"
-              required
-              value={authEmail}
-              onChange={(e) => setAuthEmail(e.target.value)}
-            />
-            <input
-              type="password"
-              autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-              placeholder="Contraseña"
-              aria-label="Contraseña"
-              minLength="6"
-              required
-              value={authPassword}
-              onChange={(e) => setAuthPassword(e.target.value)}
-            />
-            <button type="submit" disabled={authBusy}>
-              {authBusy ? "Procesando…" : authMode === "signup" ? "Crear cuenta" : "Iniciar sesión"}
-            </button>
-          </form>
-          {authMessage && <p className="muted">{authMessage}</p>}
-          {error && <div className="banner error">{error}</div>}
-          <button
-            className="link"
-            onClick={() => {
-              setAuthMode(authMode === "signup" ? "signin" : "signup");
-              setError("");
-              setAuthMessage("");
-            }}
-          >
-            {authMode === "signup" ? "Ya tengo una cuenta" : "Crear una cuenta"}
-          </button>
-        </section>
+          <p className="muted">Iniciá sesión para acceder a tu portafolio.</p>
+          <section className="auth-card">
+            <h2>Iniciar sesión</h2>
+            <form onSubmit={handleAuthSubmit} className="auth-form">
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder="Email"
+                aria-label="Email"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+              />
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="Contraseña"
+                aria-label="Contraseña"
+                required
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+              />
+              <button type="submit" disabled={authBusy}>
+                {authBusy ? "Ingresando…" : "Iniciar sesión"}
+              </button>
+            </form>
+            {error && <div className="banner error">{error}</div>}
+          </section>
+        </div>
       </main>
     );
   }

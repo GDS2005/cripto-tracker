@@ -14,7 +14,21 @@ La clave `service_role` nunca debe usarse en esta aplicación ni publicarse. El 
 
 Conecta el repositorio en Netlify. `netlify.toml` define `npm run build`, el directorio `dist` y la redirección necesaria para la aplicación React. Configura `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` en las variables de entorno del sitio y vuelve a desplegar.
 
-En Supabase Authentication, agrega el dominio de Netlify a las URL de redirección permitidas y configura la URL del sitio. El registro requiere confirmar el email si esa opción está habilitada en Supabase.
+En Supabase Authentication, agrega el dominio de Netlify a las URL de redirección permitidas y configura la URL del sitio.
+
+## Acceso solo para usuarios administrados
+
+La aplicación solo muestra el formulario de inicio de sesión. Para impedir que alguien cree una cuenta por fuera de la interfaz, desactiva el registro público en la configuración de Authentication de Supabase (opción **Allow new users to sign up** / **Enable sign-ups**).
+
+Para dar acceso a alguien manualmente:
+
+1. En el Dashboard del proyecto, abre **Authentication > Users**.
+2. Selecciona **Add user > Create new user**.
+3. Ingresa el email y define una contraseña segura.
+4. Si aparece la opción **Auto Confirm User**, actívala para que pueda iniciar sesión inmediatamente.
+5. Guarda el usuario y entrégale sus credenciales por un canal seguro.
+
+No insertes usuarios con SQL en `auth.users` ni pongas una clave `service_role` en el frontend. Para revocar el acceso, elimina o deshabilita el usuario desde Authentication.
 
 ## Datos y copias
 
