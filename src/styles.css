@@ -53,6 +53,7 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 input, select { background: var(--panel); border: 1px solid var(--line); color: var(--text); padding: 8px 10px; border-radius: 4px; font: inherit; flex: 1 1 140px; min-width: 0; }
 input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button { background: var(--accent); color: #0B0E11; border: 0; padding: 8px 14px; border-radius: 4px; font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: wait; }
 button.link { background: none; color: var(--muted); padding: 2px 6px; font-weight: 400; text-decoration: underline; }
 button.link:hover { color: var(--text); }
 
@@ -67,6 +68,10 @@ button.link:hover { color: var(--text); }
 .legend li span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .legend i { width: 10px; height: 10px; border-radius: 50%; }
 footer { margin-top: 40px; font-size: 13px; }
+.auth-card { max-width: 420px; padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.auth-card h2 { margin-top: 0; }
+.auth-form { display: flex; flex-direction: column; gap: 10px; }
+.auth-form input { width: 100%; }
 
 @media (max-width: 600px) {
   .portfolio-chart { align-items: stretch; flex-direction: column; gap: 0; }

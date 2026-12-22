@@ -8,6 +8,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from "recharts";
+import { supabase, supabaseConfigured } from "./supabase";
 
 const API = "https://api.binance.com/api/v3";
 const DOLLAR_API = "https://dolarapi.com/v1/dolares";
@@ -132,13 +133,69 @@ function normalizeBackup(data) {
   };
 }
 
+function purchaseFromRow(row) {
+  return { id: row.id, symbol: row.symbol, qty: Number(row.qty), buy: row.buy == null ? null : Number(row.buy) };
+}
+
+function alertFromRow(row) {
+  return {
+    id: row.id,
+    symbol: row.symbol,
+    type: row.type,
+    dir: row.dir,
+    value: Number(row.value),
+    cooldownMinutes: row.cooldown_minutes,
+    lastFiredAt: row.last_fired_at ? Date.parse(row.last_fired_at) : null,
+    done: row.done,
+  };
+}
+
+async function fetchUserPortfolio(userId) {
+  const [purchaseResult, alertResult] = await Promise.all([
+    supabase.from("purchases").select("id,symbol,qty,buy").eq("user_id", userId).order("created_at"),
+    supabase.from("alerts").select("id,symbol,type,dir,value,cooldown_minutes,last_fired_at,done").eq("user_id", userId).order("created_at"),
+  ]);
+  if (purchaseResult.error) throw purchaseResult.error;
+  if (alertResult.error) throw alertResult.error;
+  return {
+    purchases: purchaseResult.data.map(purchaseFromRow),
+    alerts: alertResult.data.map(alertFromRow),
+  };
+}
+
+async function replaceUserPortfolio(userId, purchases, alerts) {
+  const { error } = await supabase.rpc("replace_portfolio", {
+    p_purchases: purchases.map(({ symbol, qty, buy }) => ({ symbol, qty, buy })),
+    p_alerts: alerts.map((alert) => ({
+      symbol: alert.symbol,
+      type: alert.type,
+      dir: alert.dir,
+      value: alert.value,
+      cooldownMinutes: alert.cooldownMinutes,
+      lastFiredAt: alert.lastFiredAt,
+      done: alert.done,
+    })),
+  });
+  if (error) throw error;
+  return fetchUserPortfolio(userId);
+}
+
 export default function App() {
-  const [purchases, setPurchases] = useState(() => load("holdings", []));
-  const [alerts, setAlerts] = useState(() => load("alerts", []));
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(!supabaseConfigured);
+  const [authMode, setAuthMode] = useState("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [purchases, setPurchases] = useState([]);
+  const [alerts, setAlerts] = useState([]);
   const [prices, setPrices] = useState({});
   const [history, setHistory] = useState({});
   const [updated, setUpdated] = useState(null);
   const [error, setError] = useState("");
+  const [priceError, setPriceError] = useState("");
   const [dollarError, setDollarError] = useState("");
   const [dollarType, setDollarType] = useState(() => load("dollarType", "blue"));
   const [dollarRate, setDollarRate] = useState(null);
@@ -158,9 +215,84 @@ export default function App() {
     cooldownMinutes: "60",
   });
 
-  useEffect(() => localStorage.setItem("holdings", JSON.stringify(purchases)), [purchases]);
-  useEffect(() => localStorage.setItem("alerts", JSON.stringify(alerts)), [alerts]);
-  useEffect(() => localStorage.setItem("dollarType", JSON.stringify(dollarType)), [dollarType]);
+  useEffect(() => {
+    if (!supabaseConfigured) return undefined;
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setUser(session?.user ?? null);
+    });
+    supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!active) return;
+      if (sessionError) setError(`No se pudo recuperar la sesión: ${sessionError.message}`);
+      setUser(data.session?.user ?? null);
+      setAuthReady(true);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setPurchases([]);
+      setAlerts([]);
+      setPrices({});
+      setHistory({});
+      setLog([]);
+      setError("");
+      setCloudLoading(false);
+      return undefined;
+    }
+    let stop = false;
+    setCloudLoading(true);
+    const loadPortfolio = async () => {
+      try {
+        let portfolio = await fetchUserPortfolio(user.id);
+        const oldPurchases = load("holdings", []);
+        const oldAlerts = load("alerts", []);
+        if (!portfolio.purchases.length && !portfolio.alerts.length &&
+          (oldPurchases.length || oldAlerts.length)) {
+          const legacy = normalizeBackup({
+            holdings: oldPurchases,
+            alerts: oldAlerts,
+            dollarType: load("dollarType", "blue"),
+          });
+          portfolio = await replaceUserPortfolio(user.id, legacy.purchases, legacy.alerts);
+          localStorage.removeItem("holdings");
+          localStorage.removeItem("alerts");
+        }
+        const { data: settings, error: settingsError } = await supabase
+          .from("user_settings")
+          .select("dollar_type")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (settingsError) throw settingsError;
+        let nextDollarType;
+        if (settings) {
+          nextDollarType = settings.dollar_type;
+        } else {
+          nextDollarType = load("dollarType", "blue");
+          const { error: saveSettingsError } = await supabase
+            .from("user_settings")
+            .upsert({ user_id: user.id, dollar_type: nextDollarType });
+          if (saveSettingsError) throw saveSettingsError;
+        }
+        if (!stop) {
+          setPurchases(portfolio.purchases);
+          setAlerts(portfolio.alerts);
+          setDollarType(nextDollarType);
+          setError("");
+        }
+      } catch (e) {
+        if (!stop) setError(`No se pudieron cargar tus datos de Supabase: ${e.message}`);
+      } finally {
+        if (!stop) setCloudLoading(false);
+      }
+    };
+    loadPortfolio();
+    return () => { stop = true; };
+  }, [user?.id]);
 
   const positions = groupPurchases(purchases);
   const symbols = [...new Set([...positions.map((p) => p.symbol), ...alerts.map((a) => a.symbol)])];
@@ -174,9 +306,9 @@ export default function App() {
         if (stop) return;
         setPrices(result);
         setUpdated(new Date());
-        setError("");
+        setPriceError("");
       } catch (e) {
-        if (!stop) setError(`${e.message}. Reintentando…`);
+        if (!stop) setPriceError(`${e.message}. Reintentando…`);
       }
     };
     tick();
@@ -198,7 +330,7 @@ export default function App() {
         if (!stop) setHistory(result);
       })
       .catch((e) => {
-        if (!stop) setError(`${e.message}.`);
+        if (!stop) setPriceError(`${e.message}.`);
       });
     return () => { stop = true; };
   }, [positions.map((p) => p.symbol).join(",")]);
@@ -258,6 +390,14 @@ export default function App() {
     if (!fired.length) return;
     setAlerts(next);
     fired.forEach((alert) => {
+      supabase
+        .from("alerts")
+        .update({ last_fired_at: new Date(now).toISOString() })
+        .eq("id", alert.id)
+        .eq("user_id", user.id)
+        .then(({ error: updateError }) => {
+          if (updateError) setError(`No se pudo guardar el tiempo de espera de la alerta: ${updateError.message}`);
+        });
       let msg;
       if (alert.type === "change24h") {
         msg = `${alert.symbol} ${alert.dir === "below" ? "cayó" : "subió"} ${num(Math.abs(alert.change))}% en 24 h`;
@@ -272,7 +412,7 @@ export default function App() {
       if (perm === "granted") new Notification("Alerta de precio", { body: msg });
       beep();
     });
-  }, [prices, alerts, positions, perm]);
+  }, [prices, alerts, positions, perm, user?.id]);
 
   const addHolding = async (e) => {
     e.preventDefault();
@@ -289,11 +429,17 @@ export default function App() {
         setError(`No encontré ${symbol} en Binance (par ${symbol}USDT).`);
         return;
       }
+      const { data, error: insertError } = await supabase
+        .from("purchases")
+        .insert({ user_id: user.id, symbol, qty, buy })
+        .select("id,symbol,qty,buy")
+        .single();
+      if (insertError) throw insertError;
       setError("");
-      setPurchases((items) => [...items, { id: Date.now(), symbol, qty, buy }]);
+      setPurchases((items) => [...items, purchaseFromRow(data)]);
       setHForm({ symbol: "", qty: "", buy: "" });
     } catch (e) {
-      setError(`No se pudo validar ${symbol}: ${e.message}`);
+      setError(`No se pudo agregar la compra de ${symbol}: ${e.message}`);
     }
   };
 
@@ -316,25 +462,114 @@ export default function App() {
         setError(`No encontré ${symbol} en Binance (par ${symbol}USDT).`);
         return;
       }
+      const { data, error: insertError } = await supabase
+        .from("alerts")
+        .insert({
+          user_id: user.id,
+          symbol,
+          type: aForm.type,
+          dir: aForm.dir,
+          value,
+          cooldown_minutes: cooldownMinutes,
+        })
+        .select("id,symbol,type,dir,value,cooldown_minutes,last_fired_at,done")
+        .single();
+      if (insertError) throw insertError;
       setError("");
-      setAlerts((items) => [...items, {
-        id: Date.now(),
-        symbol,
-        type: aForm.type,
-        dir: aForm.dir,
-        value,
-        cooldownMinutes,
-        done: false,
-        lastFiredAt: null,
-      }]);
+      setAlerts((items) => [...items, alertFromRow(data)]);
       setAForm({ ...aForm, value: "" });
     } catch (e) {
-      setError(`No se pudo validar ${symbol}: ${e.message}`);
+      setError(`No se pudo crear la alerta de ${symbol}: ${e.message}`);
     }
   };
 
   const askPermission = async () => {
     if (typeof Notification !== "undefined") setPerm(await Notification.requestPermission());
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthMessage("");
+    setError("");
+    try {
+      const result = authMode === "signup"
+        ? await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword,
+          options: { emailRedirectTo: window.location.origin },
+        })
+        : await supabase.auth.signInWithPassword({
+          email: authEmail.trim(),
+          password: authPassword,
+        });
+      if (result.error) throw result.error;
+      if (authMode === "signup" && !result.data.session) {
+        setAuthMessage("Revisá tu email y confirmá la cuenta para poder iniciar sesión.");
+      }
+    } catch (e) {
+      setError(`No se pudo ${authMode === "signup" ? "crear la cuenta" : "iniciar sesión"}: ${e.message}`);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) setError(`No se pudo cerrar la sesión: ${signOutError.message}`);
+  };
+
+  const changeDollarType = async (value) => {
+    const { error: settingsError } = await supabase
+      .from("user_settings")
+      .upsert({ user_id: user.id, dollar_type: value, updated_at: new Date().toISOString() });
+    if (settingsError) {
+      setError(`No se pudo guardar la preferencia del dólar: ${settingsError.message}`);
+      return;
+    }
+    localStorage.setItem("dollarType", JSON.stringify(value));
+    setDollarType(value);
+  };
+
+  const removePosition = async (symbol) => {
+    const { error: deleteError } = await supabase
+      .from("purchases")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("symbol", symbol);
+    if (deleteError) {
+      setError(`No se pudo quitar ${symbol}: ${deleteError.message}`);
+      return;
+    }
+    setPurchases((items) => items.filter((item) => item.symbol !== symbol));
+  };
+
+  const removeAlert = async (id) => {
+    const { error: deleteError } = await supabase
+      .from("alerts")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("id", id);
+    if (deleteError) {
+      setError(`No se pudo borrar la alerta: ${deleteError.message}`);
+      return;
+    }
+    setAlerts((items) => items.filter((item) => item.id !== id));
+  };
+
+  const reactivateAlert = async (id) => {
+    const { error: updateError } = await supabase
+      .from("alerts")
+      .update({ done: false, last_fired_at: null })
+      .eq("user_id", user.id)
+      .eq("id", id);
+    if (updateError) {
+      setError(`No se pudo reactivar la alerta: ${updateError.message}`);
+      return;
+    }
+    setAlerts((items) => items.map((item) =>
+      item.id === id ? { ...item, done: false, lastFiredAt: null } : item
+    ));
   };
 
   const exportBackup = () => {
@@ -359,9 +594,17 @@ export default function App() {
     if (!file) return;
     try {
       const backup = normalizeBackup(JSON.parse(await file.text()));
-      setPurchases(backup.purchases);
-      setAlerts(backup.alerts);
+      const portfolio = await replaceUserPortfolio(user.id, backup.purchases, backup.alerts);
+      setPurchases(portfolio.purchases);
+      setAlerts(portfolio.alerts);
+      const { error: settingsError } = await supabase
+        .from("user_settings")
+        .upsert({ user_id: user.id, dollar_type: backup.dollarType, updated_at: new Date().toISOString() });
+      if (settingsError) {
+        throw new Error(`Portafolio importado, pero no se pudo guardar la preferencia del dólar: ${settingsError.message}`);
+      }
       setDollarType(backup.dollarType);
+      localStorage.setItem("dollarType", JSON.stringify(backup.dollarType));
       setError("");
     } catch (e) {
       setError(e instanceof SyntaxError ? "El archivo no contiene JSON válido." : e.message);
@@ -381,6 +624,75 @@ export default function App() {
     .map((position) => ({ name: position.symbol, value: position.qty * (prices[position.symbol]?.price ?? 0) }))
     .filter((item) => item.value > 0);
 
+  if (!supabaseConfigured) {
+    return (
+      <main>
+        <h1>Mis criptos</h1>
+        <div className="banner error">
+          Configurá VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en el archivo .env para conectar Supabase.
+        </div>
+      </main>
+    );
+  }
+
+  if (!authReady) {
+    return <main><h1>Mis criptos</h1><p className="muted">Comprobando sesión…</p></main>;
+  }
+
+  if (!user) {
+    return (
+      <main>
+        <header>
+          <h1>Mis criptos</h1>
+          <p className="muted">Ingresá o creá una cuenta para guardar tu portafolio en la nube.</p>
+        </header>
+        <section className="auth-card">
+          <h2>{authMode === "signup" ? "Crear cuenta" : "Iniciar sesión"}</h2>
+          <form onSubmit={handleAuthSubmit} className="auth-form">
+            <input
+              type="email"
+              autoComplete="email"
+              placeholder="Email"
+              aria-label="Email"
+              required
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+            />
+            <input
+              type="password"
+              autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+              placeholder="Contraseña"
+              aria-label="Contraseña"
+              minLength="6"
+              required
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+            />
+            <button type="submit" disabled={authBusy}>
+              {authBusy ? "Procesando…" : authMode === "signup" ? "Crear cuenta" : "Iniciar sesión"}
+            </button>
+          </form>
+          {authMessage && <p className="muted">{authMessage}</p>}
+          {error && <div className="banner error">{error}</div>}
+          <button
+            className="link"
+            onClick={() => {
+              setAuthMode(authMode === "signup" ? "signin" : "signup");
+              setError("");
+              setAuthMessage("");
+            }}
+          >
+            {authMode === "signup" ? "Ya tengo una cuenta" : "Crear una cuenta"}
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  if (cloudLoading) {
+    return <main><h1>Mis criptos</h1><p className="muted">Cargando tu portafolio seguro…</p></main>;
+  }
+
   return (
     <main>
       <header>
@@ -389,9 +701,11 @@ export default function App() {
           {updated ? `Actualizado ${updated.toLocaleTimeString("es-AR")}` : "Cargando precios…"} · cada 30 s
         </p>
         <div className="toolbar">
+          <span className="muted">{user.email}</span>
+          <button className="secondary" onClick={handleSignOut}>Cerrar sesión</button>
           <label className="dollar-picker">
             Dólar
-            <select value={dollarType} onChange={(e) => setDollarType(e.target.value)}>
+            <select value={dollarType} onChange={(e) => changeDollarType(e.target.value)}>
               {Object.entries(DOLLAR_TYPES).map(([key, label]) => (
                 <option key={key} value={key}>{label}</option>
               ))}
@@ -414,6 +728,7 @@ export default function App() {
         </div>
       )}
       {error && <div className="banner error">{error}</div>}
+      {priceError && <div className="banner error">{priceError}</div>}
 
       {log.length > 0 && (
         <section className="fired">
@@ -478,7 +793,7 @@ export default function App() {
                         )}
                       </td>
                       <td>
-                        <button className="link" onClick={() => setPurchases((items) => items.filter((item) => item.symbol !== position.symbol))}>
+                        <button className="link" onClick={() => removePosition(position.symbol)}>
                           Quitar
                         </button>
                       </td>
@@ -539,11 +854,11 @@ export default function App() {
                   </span>
                   <span>
                     {alert.done && (
-                      <button className="link" onClick={() => setAlerts((items) => items.map((item) => item.id === alert.id ? { ...item, done: false, lastFiredAt: null } : item))}>
+                      <button className="link" onClick={() => reactivateAlert(alert.id)}>
                         Reactivar
                       </button>
                     )}
-                    <button className="link" onClick={() => setAlerts((items) => items.filter((item) => item.id !== alert.id))}>Borrar</button>
+                    <button className="link" onClick={() => removeAlert(alert.id)}>Borrar</button>
                   </span>
                 </li>
               );
