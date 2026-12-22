@@ -37,8 +37,10 @@ El costo promedio y el resultado consideran los lotes que tienen un precio de co
 
 - Consulta los 100 pares USDT con mayor volumen en Binance Spot.
 - Muestra precio, variaciones de 1 hora, 24 horas y 7 días, volumen negociado y máximos/mínimos de 24 horas.
-- Permite buscar por nombre o símbolo, filtrar ganadoras/perdedoras de 24 horas y ordenar por volumen o variación.
+- Numera los activos según su volumen y pagina la tabla de 20 en 20.
+- Permite buscar por nombre o símbolo, filtrar ganadoras/perdedoras de 24 horas, ordenar por volumen o variación y abrir el detalle de cada activo.
 - Actualiza los datos automáticamente cada 60 segundos mientras la sección está abierta.
+- Muestra primero los datos principales; la variación de 7 días se carga en segundo plano solo para la página actual y se reutiliza durante la hora.
 
 ### Alertas
 

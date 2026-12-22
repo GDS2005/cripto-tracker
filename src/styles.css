@@ -74,13 +74,27 @@ button.link:hover { color: var(--text); }
 .market-controls { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(150px, 1fr) minmax(200px, 1fr); gap: 10px; margin-bottom: 16px; }
 .market-table { min-width: 930px; }
 .market-table th, .market-table td { text-align: right; }
-.market-table th:first-child, .market-table td:first-child { text-align: left; }
+.market-table th:first-child, .market-table td:first-child { width: 48px; text-align: left; }
 .market-asset { min-width: 170px; }
 .market-asset span, .market-asset small { display: block; }
 .market-asset span { font-weight: 600; }
 .market-asset small { color: var(--muted); }
+.market-asset-button { display: flex; flex-direction: column; align-items: flex-start; background: none; color: var(--text); padding: 0; text-align: left; font-weight: 400; }
+.market-asset-button:hover span { color: var(--accent); }
+.market-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; margin-top: 16px; }
+.market-pagination button { min-width: 100px; }
 .market-notice { margin: -4px 0 12px; }
 .market-footnote { margin: 10px 0 0; font-size: 13px; }
+.market-modal-backdrop { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(0 0 0 / 72%); }
+.market-modal { width: min(540px, 100%); max-height: 90vh; overflow-y: auto; margin: 0; padding: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 16px 48px rgb(0 0 0 / 45%); }
+.market-modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.market-modal-heading h2 { margin: 0; }
+.market-modal-heading p { margin: 4px 0 0; }
+.market-modal-price { display: block; margin: 24px 0; font-size: 30px; font-variant-numeric: tabular-nums; }
+.market-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.market-details div { padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.market-details dt { color: var(--muted); font-size: 13px; }
+.market-details dd { margin: 4px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .legend { list-style: none; padding: 0; margin: 0; min-width: 170px; }
 .legend li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .legend li span { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -103,4 +117,5 @@ main.auth-page { min-height: 100vh; display: flex; align-items: center; justify-
   .totals { gap: 24px; }
   .totals strong { font-size: 21px; }
   .market-controls { grid-template-columns: 1fr; }
+  .market-modal { padding: 16px; }
 }
