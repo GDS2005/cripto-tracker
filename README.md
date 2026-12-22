@@ -7,6 +7,7 @@ La aplicación es una SPA de React. Supabase proporciona autenticación y almace
 ## Contenido
 
 - [Funcionalidades](#funcionalidades)
+- [Mercado](#mercado)
 - [Tecnologías](#tecnologías)
 - [Estructura del proyecto](#estructura-del-proyecto)
 - [Requisitos](#requisitos)
@@ -32,6 +33,13 @@ La aplicación es una SPA de React. Supabase proporciona autenticación y almace
 
 El costo promedio y el resultado consideran los lotes que tienen un precio de compra informado. Los lotes sin costo se incluyen en la cantidad y en el valor actual, pero no en el cálculo de ganancia o pérdida invertida.
 
+### Mercado
+
+- Consulta los 100 pares USDT con mayor volumen en Binance Spot.
+- Muestra precio, variaciones de 1 hora, 24 horas y 7 días, volumen negociado y máximos/mínimos de 24 horas.
+- Permite buscar por nombre o símbolo, filtrar ganadoras/perdedoras de 24 horas y ordenar por volumen o variación.
+- Actualiza los datos automáticamente cada 60 segundos mientras la sección está abierta.
+
 ### Alertas
 
 - Por precio: se activa cuando el precio alcanza o permanece por debajo/encima del valor definido.
@@ -54,7 +62,7 @@ Las alertas no se ejecutan en segundo plano si se cierra la pestaña o el navega
 ## Tecnologías
 
 - React 18 y JavaScript (ES modules).
-- Vite 5 para desarrollo y compilación.
+- Vite 6 para desarrollo y compilación.
 - Supabase Auth y PostgreSQL para autenticación y persistencia.
 - Recharts para los gráficos.
 - Binance Spot REST API para precios y velas de mercado.
@@ -69,7 +77,8 @@ Las alertas no se ejecutan en segundo plano si se cierra la pestaña o el navega
 ├── netlify.toml               # Build, carpeta publicada y fallback de SPA
 ├── package.json               # Dependencias y comandos npm
 ├── src/
-│   ├── App.jsx                # Autenticación, portafolio, alertas y vistas
+│   ├── App.jsx                # Autenticación, portafolio, alertas y navegación
+│   ├── Market.jsx             # Tabla y filtros del mercado Binance
 │   ├── main.jsx               # Montaje de React y estilos globales
 │   ├── styles.css             # Tema visual y estilos responsivos
 │   └── supabase.js            # Cliente Supabase desde variables de entorno
@@ -204,10 +213,12 @@ Las alertas se consultan en el navegador y su última activación se persiste en
 
 | Servicio | Uso | Autenticación |
 | --- | --- | --- |
-| [Binance Spot REST API](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) | Validar símbolos, consultar precio y variación de 24 h, y obtener hasta 24 velas horarias. | No requiere clave en esta aplicación. |
+| [Binance Spot REST API](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) | Mercado: tickers de 24 h, tickers móviles de 1 h y velas horarias para calcular 7 días. Portafolio: validar símbolos, consultar precios y obtener hasta 24 velas. | No requiere clave en esta aplicación. |
 | [DolarAPI](https://dolarapi.com/) | Consultar la cotización Blue, MEP (`bolsa`) o Cripto. Se actualiza cada cinco minutos. | No requiere clave en esta aplicación. |
 
 La disponibilidad de estas funciones depende del acceso de red y de los límites o cambios de las APIs públicas.
+
+La sección **Mercado** limita la tabla a los 100 pares USDT con mayor volumen para mantener acotadas las consultas de velas. La API de Binance proporciona símbolos, no nombres comerciales; se usa un catálogo local para las criptomonedas conocidas y el símbolo como nombre alternativo para los demás activos.
 
 ## Seguridad
 

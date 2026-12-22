@@ -32,6 +32,11 @@ section { margin-bottom: 8px; }
 .file-input { display: none; }
 .secondary { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
 
+.section-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); margin: 20px 0; }
+.section-tabs button { background: none; color: var(--muted); border-radius: 0; border-bottom: 2px solid transparent; }
+.section-tabs button:hover, .section-tabs button.active { color: var(--accent); }
+.section-tabs button.active { border-bottom-color: var(--accent); }
+
 .totals { display: flex; gap: 40px; flex-wrap: wrap; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .totals div { display: flex; flex-direction: column; }
 .totals strong { font-size: 26px; font-variant-numeric: tabular-nums; }
@@ -63,6 +68,19 @@ button.link:hover { color: var(--text); }
 .alerts li.done b::after { content: " (disparada)"; font-weight: 400; color: var(--accent); }
 .portfolio-chart { display: flex; align-items: center; gap: 24px; max-width: 600px; }
 .portfolio-chart > :first-child { flex: 1; }
+.market-section h2 { margin: 0; }
+.market-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 24px 0 16px; }
+.market-heading p { margin: 4px 0 0; }
+.market-controls { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(150px, 1fr) minmax(200px, 1fr); gap: 10px; margin-bottom: 16px; }
+.market-table { min-width: 930px; }
+.market-table th, .market-table td { text-align: right; }
+.market-table th:first-child, .market-table td:first-child { text-align: left; }
+.market-asset { min-width: 170px; }
+.market-asset span, .market-asset small { display: block; }
+.market-asset span { font-weight: 600; }
+.market-asset small { color: var(--muted); }
+.market-notice { margin: -4px 0 12px; }
+.market-footnote { margin: 10px 0 0; font-size: 13px; }
 .legend { list-style: none; padding: 0; margin: 0; min-width: 170px; }
 .legend li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .legend li span { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -84,4 +102,5 @@ main.auth-page { min-height: 100vh; display: flex; align-items: center; justify-
   .legend { padding: 0 16px; }
   .totals { gap: 24px; }
   .totals strong { font-size: 21px; }
+  .market-controls { grid-template-columns: 1fr; }
 }

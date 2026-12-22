@@ -9,6 +9,7 @@ import {
   Tooltip,
 } from "recharts";
 import { supabase, supabaseConfigured } from "./supabase";
+import Market from "./Market.jsx";
 
 const API = "https://api.binance.com/api/v3";
 const DOLLAR_API = "https://dolarapi.com/v1/dolares";
@@ -199,6 +200,7 @@ export default function App() {
   const [dollarRate, setDollarRate] = useState(null);
   const [dollarUpdated, setDollarUpdated] = useState(null);
   const [log, setLog] = useState([]);
+  const [activeSection, setActiveSection] = useState("portfolio");
   const [perm, setPerm] = useState(
     typeof Notification !== "undefined" ? Notification.permission : "unsupported"
   );
@@ -233,6 +235,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) {
+      setActiveSection("portfolio");
       setPurchases([]);
       setAlerts([]);
       setPrices({});
@@ -674,7 +677,9 @@ export default function App() {
       <header>
         <h1>Mis criptos</h1>
         <p className="muted">
-          {updated ? `Actualizado ${updated.toLocaleTimeString("es-AR")}` : "Cargando precios…"} · cada 30 s
+          {activeSection === "market"
+            ? "Mercado Binance · actualización automática cada 60 s"
+            : `${updated ? `Actualizado ${updated.toLocaleTimeString("es-AR")}` : "Cargando precios…"} · cada 30 s`}
         </p>
         <div className="toolbar">
           <span className="muted">{user.email}</span>
@@ -697,6 +702,25 @@ export default function App() {
         {dollarError && <p className="muted warning">{dollarError}</p>}
       </header>
 
+      <nav className="section-tabs" aria-label="Secciones principales">
+        <button
+          className={activeSection === "portfolio" ? "active" : ""}
+          aria-current={activeSection === "portfolio" ? "page" : undefined}
+          onClick={() => setActiveSection("portfolio")}
+        >
+          Portafolio
+        </button>
+        <button
+          className={activeSection === "market" ? "active" : ""}
+          aria-current={activeSection === "market" ? "page" : undefined}
+          onClick={() => setActiveSection("market")}
+        >
+          Mercado
+        </button>
+      </nav>
+
+      {activeSection === "market" ? <Market /> : (
+        <>
       {perm !== "granted" && perm !== "unsupported" && (
         <div className="banner">
           Para recibir avisos del navegador, activá las notificaciones.
@@ -861,6 +885,8 @@ export default function App() {
       <footer className="muted">
         Las alertas solo se revisan mientras esta pestaña esté abierta. Las compras y alertas se guardan en este navegador; descargá un JSON para tener una copia de respaldo.
       </footer>
+        </>
+      )}
     </main>
   );
 }
