@@ -51,6 +51,11 @@ create policy "Users manage their settings"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+grant usage on schema public to authenticated;
+grant select, insert, update, delete
+  on table public.purchases, public.alerts, public.user_settings
+  to authenticated;
+
 create or replace function public.replace_portfolio(p_purchases jsonb, p_alerts jsonb)
 returns void
 language plpgsql
